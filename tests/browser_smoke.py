@@ -1,5 +1,6 @@
 """Optional: pip install playwright; playwright install chromium; python tests/browser_smoke.py."""
 import os
+import json
 import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -18,6 +19,15 @@ with sync_playwright() as p:
     assert "22/22" in page.locator("#counter").inner_text()
     assert "Dead letter" in page.locator("#inspector").inner_text()
     page.screenshot(path=str(root/"assets"/"console.png"),full_page=True)
+    page.locator('[data-case="renewed"]').click()
+    assert "18/22" in page.locator("#counter").inner_text()
+    assert "extended its deadline" in page.locator("#case-note").inner_text()
+    page.locator('[data-case="lease_expired"]').click()
+    assert "20/22" in page.locator("#counter").inner_text()
+    assert "retry" in page.locator("#inspector").inner_text().lower() or "Lease expired" in page.locator("#inspector").inner_text()
+    page.locator('[data-seq="16"]').click()
+    assert "16/22" in page.locator("#counter").inner_text()
+    page.locator("#cursor").fill("22")
     page.get_by_role("button",name="thumb-410").click()
     assert "Not yet enqueued" not in page.locator("#inspector").inner_text()
     page.locator("#filter").check()
@@ -28,11 +38,16 @@ with sync_playwright() as p:
     assert "22/22" in page.locator("#counter").inner_text()
     assert "Succeeded" in page.locator("#inspector").inner_text()
     assert "lease_expired" in page.locator("#events").inner_text()
+    with page.expect_download() as filtered:
+        page.locator("#export").click()
+    rows=json.loads(filtered.value.path().read_text(encoding="utf-8"))
+    assert len(rows)==5 and {row["job_id"] for row in rows}=={4}
     page.locator("#filter").uncheck()
     assert "renewed" in page.locator("#events").inner_text()
     with page.expect_download() as info:
         page.locator("#export").click()
     assert info.value.suggested_filename=="queuelab-audit.json"
+    assert len(json.loads(info.value.path().read_text(encoding="utf-8")))==22
     page.locator("#back").click()
     assert "21/22" in page.locator("#counter").inner_text()
     page.locator("#play").click()

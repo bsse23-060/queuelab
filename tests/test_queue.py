@@ -4,6 +4,7 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 from queue_lab import Queue, LeaseLost
 from generate_replay import generate
 
@@ -129,6 +130,26 @@ class QueueTests(unittest.TestCase):
         for kind,payload in [("command",{}),("digest",[]),("flaky",{"failures":True})]:
             with self.assertRaises(ValueError): self.q.enqueue("x",kind,payload)
         self.assertEqual(self.q.jobs(),[])
+
+    def test_enqueue_rolls_back_if_audit_insert_fails(self):
+        with patch.object(self.q, "_event", side_effect=RuntimeError("audit failed")):
+            with self.assertRaises(RuntimeError):
+                self.q.enqueue("a", "digest", {})
+        self.assertEqual(self.q.jobs(), [])
+        self.assertEqual(self.q.events(), [])
+
+    def test_finish_rolls_back_if_audit_insert_fails(self):
+        self.q.enqueue("a", "digest", {})
+        claim = self.q.claim("w")
+        earlier_jobs = self.q.jobs()
+        earlier_events = self.q.events()
+        with patch.object(self.q, "_event", side_effect=RuntimeError("audit failed")):
+            with self.assertRaises(RuntimeError):
+                self.q.finish(claim, result={"ok": True})
+        self.assertEqual(self.q.jobs(), earlier_jobs)
+        self.assertEqual(self.q.events(), earlier_events)
+        self.q.finish(claim, result={"ok": True})
+        self.assertEqual(self.q.jobs()[0]["state"], "succeeded")
 
     def test_deterministic_replay(self):
         a=generate(); b=generate()

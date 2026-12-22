@@ -20,6 +20,12 @@ Open [index.html](index.html) in a browser (or the linked GitHub Pages demo). Th
 - Exponential retry delay (1, 2, 4… capped at 60 seconds), bounded attempts, dead-letter state.
 - JSON audit snapshots written in the transaction with each state mutation.
 
+### Three-minute reliability casebook
+
+Choose the five landmarks to inspect the exact transaction and the affected job: duplicate enqueue, retry backoff, renewal, an expired worker lease, and dead letter. The live explanation follows the current event and the sequence-number buttons rewind to a precise transaction (including same-second transitions). Enable **Selected job only** before exporting to obtain just that job's visible audit prefix.
+
+The [Amazon SQS visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html) is a production parallel for reclaiming abandoned work and extending a processing deadline; this local SQLite implementation is not SQS and neither its lease nor attempt fence makes external side effects exactly-once.
+
 ## Run the actual queue
 
 Requires Python 3.12 or newer; no package installation. Work within the repository directory. All tasks are local fixed synthetic operations; no external requests, system commands, or arbitrary code.
@@ -73,7 +79,7 @@ See [architecture notes](docs/architecture.md) for invariants and tradeoffs.
 
 ## Verified checks
 
-- 13 unittest cases: including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
+- 15 unittest cases (including rollback on audit-write failure): including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
 - Actual browser smoke passed in Chromium on desktop and mobile: playback, stepping, filtering, inspector, export, mobile width and zero external requests. Screenshots are from the running demo.
 - GitHub Actions runs unittest, verifies the regenerated trace matches the committed source, and runs the browser smoke test.
 
