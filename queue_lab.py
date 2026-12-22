@@ -113,12 +113,29 @@ class Queue:
             self._event(db,now,job["id"],"claimed",f"{owner} acquired attempt {job['attempts']+1} for {lease}s")
             return dict(db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone())
 
+    def _live_claim(self, db, job, now):
+        live=db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone()
+        if not live or live["state"]!="running" or live["owner"]!=job["owner"] or live["attempts"]!=job["attempts"] or live["lease_until"]<=now:
+            raise LeaseLost("Claim expired, superseded, or already completed")
+        return live
+
+    def renew(self, job, lease=10):
+        """Extend the current fenced claim, never resurrect or shorten it."""
+        if type(lease) is not int or not 1 <= lease <= 3600:
+            raise ValueError("lease must be 1-3600s")
+        with self.write() as db:
+            now=self.clock()
+            live=self._live_claim(db,job,now)
+            until=max(live["lease_until"],now+lease)
+            if until>live["lease_until"]:
+                db.execute("UPDATE jobs SET lease_until=? WHERE id=?",(until,job["id"]))
+                self._event(db,now,job["id"],"renewed",f"Lease extended to {until}")
+            return dict(db.execute("SELECT * FROM jobs WHERE id=?",(job["id"],)).fetchone())
+
     def finish(self, job, result=None, error=None):
         with self.write() as db:
             now=self.clock()
-            live=db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone()
-            if not live or live["state"]!="running" or live["owner"]!=job["owner"] or live["attempts"]!=job["attempts"] or live["lease_until"]<=now:
-                raise LeaseLost("Claim expired, superseded, or already completed")
+            live=self._live_claim(db,job,now)
             if error is not None:
                 self._fail(db,live,now,str(error))
             else:

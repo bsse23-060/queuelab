@@ -340,7 +340,7 @@ window.QUEUE_REPLAY = [
     "at": 3,
     "job_id": 2,
     "kind": "claimed",
-    "note": "worker-B acquired attempt 3 for 10s",
+    "note": "worker-B acquired attempt 3 for 2s",
     "snapshot": {
       "attempts": 3,
       "available": 3,
@@ -348,7 +348,7 @@ window.QUEUE_REPLAY = [
       "id": 2,
       "key": "mail-208",
       "kind": "flaky",
-      "lease_until": 13,
+      "lease_until": 5,
       "max_attempts": 3,
       "owner": "worker-B",
       "payload": "{\"failures\":2}",
@@ -358,7 +358,28 @@ window.QUEUE_REPLAY = [
   },
   {
     "seq": 18,
-    "at": 3,
+    "at": 4,
+    "job_id": 2,
+    "kind": "renewed",
+    "note": "Lease extended to 7",
+    "snapshot": {
+      "attempts": 3,
+      "available": 3,
+      "error": "Synthetic transient failure",
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": 7,
+      "max_attempts": 3,
+      "owner": "worker-B",
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 19,
+    "at": 4,
     "job_id": 2,
     "kind": "succeeded",
     "note": "Result committed",
@@ -378,7 +399,7 @@ window.QUEUE_REPLAY = [
     }
   },
   {
-    "seq": 19,
+    "seq": 20,
     "at": 5,
     "job_id": 4,
     "kind": "lease_expired",
@@ -399,7 +420,7 @@ window.QUEUE_REPLAY = [
     }
   },
   {
-    "seq": 20,
+    "seq": 21,
     "at": 6,
     "job_id": 4,
     "kind": "claimed",
@@ -420,7 +441,7 @@ window.QUEUE_REPLAY = [
     }
   },
   {
-    "seq": 21,
+    "seq": 22,
     "at": 6,
     "job_id": 4,
     "kind": "succeeded",

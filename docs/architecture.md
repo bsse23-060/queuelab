@@ -18,6 +18,7 @@ State transitions and audit rows share a transaction. On exceptions the transact
 - Each idempotency key maps to one job. The key is retained for the lifetime of the database.
 - Attempts increment exactly once per successful claim, never on reaping.
 - Completion validates ID, owner's name, attempt epoch, running state and unexpired deadline inside a write transaction. A repeated owner name cannot bypass attempt fencing.
+- Renewal uses the same fence and transaction as completion. It extends the deadline to the maximum of the existing deadline and current time plus requested duration, records a renewal only on extension, and rejects expired attempts.
 - At most one claim is valid for a job at a time. At-least-once execution is still possible because an earlier worker may execute after lease expiry; only its commit is fenced. Real side effects would need idempotent consumers or an outbox.
 - The retry delay is measured from failure/reaping, not from start. The final exhausted attempt transitions to dead. Dead jobs are retained for diagnosis rather than silently discarded.
 - Event sequence is the authoritative ordering; timestamps may coincide. The timeline uses elapsed seconds, so same-second transitions are represented in the event log and inspector, not necessarily as visible-duration bars.
@@ -28,4 +29,4 @@ The generator creates a fresh temporary database, injects a deterministic intege
 
 ## Deliberate limits
 
-A file-backed database with bounded SQLite lock waiting is appropriate for one host and short jobs. Do not use :memory: or network-shared disks with this connection-per-operation architecture. Long jobs need heartbeat/lease extension, robust clock handling, graceful shutdown, retry classifications, dead-letter redrive and operational metrics. These are intentionally outside the example; the queue does not claim production readiness. Payload serialization is canonical JSON for the demonstrated inputs, not RFC 8785 canonicalization. Only fixed digest, flaky and reject operations are accepted. No network or shell execution.
+A file-backed database with bounded SQLite lock waiting is appropriate for one host and short jobs. Do not use :memory: or network-shared disks with this connection-per-operation architecture. Long jobs need an automatic heartbeat loop around the explicit renewal API, robust clock handling, graceful shutdown, retry classifications, dead-letter redrive and operational metrics. These are intentionally outside the example; the queue does not claim production readiness. Payload serialization is canonical JSON for the demonstrated inputs, not RFC 8785 canonicalization. Only fixed digest, flaky and reject operations are accepted. No network or shell execution.

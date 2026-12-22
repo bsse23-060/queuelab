@@ -2,7 +2,7 @@
 import json
 import tempfile
 from pathlib import Path
-from queue_lab import Queue
+from queue_lab import Queue, execute
 
 def generate():
     ticks=[0]
@@ -19,7 +19,10 @@ def generate():
         ticks[0]=2
         q.claim("worker-C",lease=3)  # simulated process crash
         ticks[0]=3
-        q.step("worker-B")
+        job=q.claim("worker-B",lease=2)
+        ticks[0]=4
+        q.renew(job,lease=3)
+        q.finish(job,result=execute(job))
         ticks[0]=5
         q.claim("worker-A")  # reaps abandoned lease; nothing else ready
         ticks[0]=6

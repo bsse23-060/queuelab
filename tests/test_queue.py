@@ -93,6 +93,31 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(json.loads(self.q.jobs()[0]["result"]),{"ok":True})
         with self.assertRaises(LeaseLost): self.q.finish(fresh,result={})
 
+    def test_lease_renewal_keeps_fence_and_prevents_early_reaping(self):
+        self.q.enqueue("renew","digest",{})
+        claim=self.q.claim("w",lease=2)
+        self.now=101
+        renewed=self.q.renew(claim,lease=5)
+        self.assertEqual(renewed["lease_until"],106)
+        self.assertEqual(renewed["attempts"],1)
+        self.assertEqual(self.q.renew(claim,lease=1)["lease_until"],106)
+        self.now=103
+        self.assertIsNone(self.q.claim("other"))
+        self.q.finish(claim,result={"ok":True})
+        self.assertEqual([e["kind"] for e in self.q.events()],["enqueued","claimed","renewed","succeeded"])
+
+    def test_renewal_cannot_resurrect_expired_or_superseded_claim(self):
+        self.q.enqueue("renew","digest",{})
+        old=self.q.claim("w",lease=1)
+        self.now=101
+        with self.assertRaises(LeaseLost): self.q.renew(old)
+        self.assertIsNone(self.q.claim("w"))
+        self.now=102
+        new=self.q.claim("w")
+        with self.assertRaises(LeaseLost): self.q.renew(old)
+        with self.assertRaises(ValueError): self.q.renew(new,lease=0)
+        self.assertEqual(self.q.renew(new,lease=20)["lease_until"],122)
+
     def test_expired_final_attempt_dead(self):
         self.q.enqueue("a","digest",{},max_attempts=1)
         self.q.claim("w",lease=1)
@@ -108,7 +133,8 @@ class QueueTests(unittest.TestCase):
     def test_deterministic_replay(self):
         a=generate(); b=generate()
         self.assertEqual(a,b)
-        self.assertEqual(len(a),21)
+        self.assertEqual(len(a),22)
+        self.assertEqual(sum(e["kind"]=="renewed" for e in a),1)
         latest={e["job_id"]:e["snapshot"]["state"] for e in a}
         self.assertEqual(latest,{1:"succeeded",2:"succeeded",3:"dead",4:"succeeded"})
 

@@ -1,6 +1,6 @@
 "use strict";
 const data=window.QUEUE_REPLAY, $=id=>document.getElementById(id);
-let pos=21, selected=3, timer=null;
+let pos=data.length, selected=3, timer=null;
 const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const stateNames={ready:"Ready",running:"Running",succeeded:"Succeeded",dead:"Dead letter"};
 const lastTime=Math.max(...data.map(e=>e.at));

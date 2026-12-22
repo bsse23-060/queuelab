@@ -10,12 +10,13 @@ When a worker crashes after claiming a task, how can another worker recover it w
 
 ## What to explore
 
-Open [index.html](index.html) in a browser (or the linked GitHub Pages demo). The static console reconstructs queue state from 21 recorded SQLite transaction events, rather than simulating random workloads. Scrub backward, play, select a job, filter the log and export visible event evidence. No backend is needed to view the recorded trace; it does not execute jobs or contact remote services.
+Open [index.html](index.html) in a browser (or the linked GitHub Pages demo). The static console reconstructs queue state from 22 recorded SQLite transaction events, rather than simulating random workloads. Scrub backward, play, select a job, filter the log and export visible event evidence. No backend is needed to view the recorded trace; it does not execute jobs or contact remote services.
 
 - Four synthetic jobs: successful digest, transient retry, permanent failure and an abandoned lease.
 - Durable enqueue with unique idempotency key; conflicting task reuse is rejected.
 - Atomic FIFO-like claim (available time then ID); independent worker connections contend for the same write lock.
-- Expired leases are reaped on claim; stale attempts cannot finish another claim.
+- Expired leases are reaped on claim; stale attempts cannot finish or renew another claim.
+- Explicit lease renewal extends a valid claim without shortening its deadline or consuming another attempt; the audit trace demonstrates renewal.
 - Exponential retry delay (1, 2, 4… capped at 60 seconds), bounded attempts, dead-letter state.
 - JSON audit snapshots written in the transaction with each state mutation.
 
@@ -72,7 +73,7 @@ See [architecture notes](docs/architecture.md) for invariants and tradeoffs.
 
 ## Verified checks
 
-- 11 unittest cases passed locally on Python 3.12: including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
+- 13 unittest cases: including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
 - Actual browser smoke passed in Chromium on desktop and mobile: playback, stepping, filtering, inspector, export, mobile width and zero external requests. Screenshots are from the running demo.
 - GitHub Actions runs unittest, verifies the regenerated trace matches the committed source, and runs the browser smoke test.
 
@@ -80,7 +81,7 @@ Optional browser test: install Playwright with `python -m pip install playwright
 
 ## Boundaries
 
-This is an engineering learning lab, not a production broker. SQLite allows one writer at a time; use an on-disk local filesystem. Claim leases are not automatically renewed; quick synthetic tasks avoid this need. Crashed jobs are lazily recovered on the next claim. There is no external-side-effect exactly-once guarantee, authorization layer, distributed clock agreement or audit retention policy. Do not store credentials or confidential payloads: audit snapshots intentionally include job data.
+This is an engineering learning lab, not a production broker. SQLite allows one writer at a time; use an on-disk local filesystem. The Python API supports explicit heartbeat renewal with queue.renew(claim, lease=30) between long work steps. The built-in CLI worker does not run an automatic heartbeat; quick synthetic tasks avoid this need. Crashed jobs are lazily recovered on the next claim. There is no external-side-effect exactly-once guarantee, authorization layer, distributed clock agreement or audit retention policy. Do not store credentials or confidential payloads: audit snapshots intentionally include job data.
 
 ## Provenance
 
