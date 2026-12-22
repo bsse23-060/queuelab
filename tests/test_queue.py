@@ -1,0 +1,116 @@
+import json
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from queue_lab import Queue, LeaseLost
+from generate_replay import generate
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/"test.db"
+        self.now=100
+        self.q=Queue(self.path,lambda:self.now)
+
+    def test_persistence(self):
+        job=self.q.enqueue("a","digest",{})
+        self.q.step("worker")
+        reopened=Queue(self.path,lambda:self.now)
+        self.assertEqual(reopened.jobs()[0]["state"],"succeeded")
+        self.assertEqual(len(json.loads(reopened.jobs()[0]["result"])["sha256"]),64)
+        self.assertEqual([e["kind"] for e in reopened.events()],["enqueued","claimed","succeeded"])
+        self.assertEqual(job,1)
+
+    def test_atomic_claim(self):
+        self.q.enqueue("a","digest",{})
+        barrier=threading.Barrier(12)
+        def claim(i):
+            barrier.wait()
+            return self.q.claim(str(i))
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            claims=list(pool.map(claim,range(12)))
+        self.assertEqual(sum(c is not None for c in claims),1)
+        self.assertEqual(len([e for e in self.q.events() if e["kind"]=="claimed"]),1)
+
+    def test_concurrent_idempotency(self):
+        barrier=threading.Barrier(10)
+        def enqueue(i):
+            barrier.wait()
+            return self.q.enqueue("same","digest",{"a":1})
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            ids=list(pool.map(enqueue,range(10)))
+        self.assertEqual(len(set(ids)),1)
+        self.assertEqual(len(self.q.jobs()),1)
+        self.assertEqual(len(self.q.events()),10)
+
+    def test_idempotency_conflict(self):
+        self.q.enqueue("x","digest",{"a":1})
+        with self.assertRaises(ValueError):
+            self.q.enqueue("x","digest",{"a":2})
+        self.assertEqual(len(self.q.events()),1)
+
+    def test_delay_order(self):
+        self.q.enqueue("delayed","digest",{},delay=3)
+        self.q.enqueue("immediate","digest",{})
+        self.assertEqual(self.q.claim("w")["key"],"immediate")
+        self.assertIsNone(self.q.claim("w"))
+        self.now+=3
+        self.assertEqual(self.q.claim("w")["key"],"delayed")
+
+    def test_exponential_backoff(self):
+        self.q.enqueue("f","flaky",{"failures":2})
+        self.q.step("w")
+        self.assertEqual(self.q.jobs()[0]["available"],101)
+        self.assertIsNone(self.q.step("w"))
+        self.now=101; self.q.step("w")
+        self.assertEqual(self.q.jobs()[0]["available"],103)
+        self.now=102; self.assertIsNone(self.q.step("w"))
+        self.now=103; self.q.step("w")
+        self.assertEqual(self.q.jobs()[0]["state"],"succeeded")
+        self.assertEqual(self.q.jobs()[0]["attempts"],3)
+
+    def test_dead_letter(self):
+        self.q.enqueue("r","reject",{},max_attempts=2)
+        self.q.step("a")
+        self.now+=1; self.q.step("b")
+        self.assertEqual(self.q.jobs()[0]["state"],"dead")
+        self.assertIsNone(self.q.claim("c"))
+
+    def test_lease_fencing_even_same_owner(self):
+        self.q.enqueue("a","digest",{})
+        stale=self.q.claim("worker",lease=2)
+        self.now+=2
+        with self.assertRaises(LeaseLost): self.q.finish(stale,result={"bad":True})
+        self.assertIsNone(self.q.claim("worker"))
+        self.now+=1
+        fresh=self.q.claim("worker")
+        self.assertEqual(fresh["attempts"],2)
+        with self.assertRaises(LeaseLost): self.q.finish(stale,result={"bad":True})
+        self.q.finish(fresh,result={"ok":True})
+        self.assertEqual(json.loads(self.q.jobs()[0]["result"]),{"ok":True})
+        with self.assertRaises(LeaseLost): self.q.finish(fresh,result={})
+
+    def test_expired_final_attempt_dead(self):
+        self.q.enqueue("a","digest",{},max_attempts=1)
+        self.q.claim("w",lease=1)
+        self.now+=1
+        self.assertIsNone(self.q.claim("another"))
+        self.assertEqual(self.q.jobs()[0]["state"],"dead")
+
+    def test_validation(self):
+        for kind,payload in [("command",{}),("digest",[]),("flaky",{"failures":True})]:
+            with self.assertRaises(ValueError): self.q.enqueue("x",kind,payload)
+        self.assertEqual(self.q.jobs(),[])
+
+    def test_deterministic_replay(self):
+        a=generate(); b=generate()
+        self.assertEqual(a,b)
+        self.assertEqual(len(a),21)
+        latest={e["job_id"]:e["snapshot"]["state"] for e in a}
+        self.assertEqual(latest,{1:"succeeded",2:"succeeded",3:"dead",4:"succeeded"})
+
+if __name__=="__main__":
+    unittest.main()

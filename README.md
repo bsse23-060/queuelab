@@ -1,0 +1,87 @@
+# QueueLab
+
+**[Live interactive demo](https://bsse23-060.github.io/queuelab/)** · [GitHub repository](https://github.com/bsse23-060/queuelab/)
+
+**A durable background-job queue and time-travel observability console.** Python standard library · SQLite WAL · Vanilla JS · Offline playback
+
+![QueueLab desktop console](assets/console.png)
+
+When a worker crashes after claiming a task, how can another worker recover it without letting the original worker overwrite its result? QueueLab makes this reliability problem observable using a real local queue and deterministic audit replay.
+
+## What to explore
+
+Open [index.html](index.html) in a browser (or the linked GitHub Pages demo). The static console reconstructs queue state from 21 recorded SQLite transaction events, rather than simulating random workloads. Scrub backward, play, select a job, filter the log and export visible event evidence. No backend is needed to view the recorded trace; it does not execute jobs or contact remote services.
+
+- Four synthetic jobs: successful digest, transient retry, permanent failure and an abandoned lease.
+- Durable enqueue with unique idempotency key; conflicting task reuse is rejected.
+- Atomic FIFO-like claim (available time then ID); independent worker connections contend for the same write lock.
+- Expired leases are reaped on claim; stale attempts cannot finish another claim.
+- Exponential retry delay (1, 2, 4… capped at 60 seconds), bounded attempts, dead-letter state.
+- JSON audit snapshots written in the transaction with each state mutation.
+
+## Run the actual queue
+
+Requires Python 3.12 or newer; no package installation. Work within the repository directory. All tasks are local fixed synthetic operations; no external requests, system commands, or arbitrary code.
+
+```bash
+python queue_lab.py --db demo.db enqueue example-1 digest '{"text":"hello"}'
+python queue_lab.py --db demo.db work --owner worker-A
+python queue_lab.py --db demo.db jobs
+python queue_lab.py --db demo.db events
+```
+
+For a transient failure:
+
+```bash
+python queue_lab.py --db demo.db enqueue example-2 flaky '{"failures":2}'
+python queue_lab.py --db demo.db work --owner worker-A --watch
+```
+
+Press Ctrl+C to stop watching. Run a second worker using another terminal and the same on-disk DB, with a distinct owner. The default lease is 10 seconds. Repeated enqueue using the exact key, kind, JSON payload and attempt budget returns the original ID (delay is scheduling metadata, not part of identity). Reusing the key with another task is rejected. All times are integer seconds; a lease expires at its deadline, not just afterward.
+
+| Operation | Effect |
+|---|---|
+| digest | SHA-256 of canonical payload JSON |
+| flaky | Fails the first requested number of attempts, then computes a digest |
+| reject | Always fails and reaches dead letter after its attempt budget |
+
+The CLI is the live backend. To regenerate the static demo and verify it:
+
+```bash
+python generate_replay.py
+python -m unittest discover -s tests -v
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+Open http://127.0.0.1:8000. The static site is also file:// compatible. Demo traces use a synthetic injected clock so regeneration is byte-stable.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLI --> Q[Queue service]
+    W1[Worker A] --> Q
+    W2[Worker B] --> Q
+    Q -->|BEGIN IMMEDIATE| DB[(SQLite jobs + audit)]
+    DB --> GEN[Trace generator]
+    GEN --> JS[replay.js]
+    JS --> UI[Timeline + inspector]
+```
+
+See [architecture notes](docs/architecture.md) for invariants and tradeoffs.
+
+## Verified checks
+
+- 11 unittest cases passed locally on Python 3.12: including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
+- Actual browser smoke passed in Chromium on desktop and mobile: playback, stepping, filtering, inspector, export, mobile width and zero external requests. Screenshots are from the running demo.
+- GitHub Actions runs unittest, verifies the regenerated trace matches the committed source, and runs the browser smoke test.
+
+Optional browser test: install Playwright with `python -m pip install playwright`, install its Chromium via `python -m playwright install chromium`, then `python tests/browser_smoke.py`. Set `CHROMIUM_PATH` for an already installed Chromium.
+
+## Boundaries
+
+This is an engineering learning lab, not a production broker. SQLite allows one writer at a time; use an on-disk local filesystem. Claim leases are not automatically renewed; quick synthetic tasks avoid this need. Crashed jobs are lazily recovered on the next claim. There is no external-side-effect exactly-once guarantee, authorization layer, distributed clock agreement or audit retention policy. Do not store credentials or confidential payloads: audit snapshots intentionally include job data.
+
+## Provenance
+
+AI-assisted original portfolio prototype. Synthetic workload and audit records were created for this project, with no private data or third-party design assets. The original UI takes broad inspiration from transaction log and queue observability consoles, not their branded visuals. Read and modify the implementation yourself before describing individual contributions in a CV or interview. Technical references: [SQLite transaction semantics](https://sqlite.org/lang_transaction.html), [SQLite WAL](https://sqlite.org/wal.html), [Python sqlite3](https://docs.python.org/3/library/sqlite3.html).

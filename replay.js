@@ -1,0 +1,443 @@
+window.QUEUE_REPLAY = [
+  {
+    "seq": 1,
+    "at": 0,
+    "job_id": 1,
+    "kind": "enqueued",
+    "note": "Scheduled for 0",
+    "snapshot": {
+      "attempts": 0,
+      "available": 0,
+      "error": null,
+      "id": 1,
+      "key": "invoice-104",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"document\":\"demo invoice\"}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 2,
+    "at": 0,
+    "job_id": 2,
+    "kind": "enqueued",
+    "note": "Scheduled for 0",
+    "snapshot": {
+      "attempts": 0,
+      "available": 0,
+      "error": null,
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 3,
+    "at": 0,
+    "job_id": 3,
+    "kind": "enqueued",
+    "note": "Scheduled for 0",
+    "snapshot": {
+      "attempts": 0,
+      "available": 0,
+      "error": null,
+      "id": 3,
+      "key": "report-309",
+      "kind": "reject",
+      "lease_until": null,
+      "max_attempts": 2,
+      "owner": null,
+      "payload": "{}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 4,
+    "at": 0,
+    "job_id": 4,
+    "kind": "enqueued",
+    "note": "Scheduled for 2",
+    "snapshot": {
+      "attempts": 0,
+      "available": 2,
+      "error": null,
+      "id": 4,
+      "key": "thumb-410",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"image\":\"demo\"}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 5,
+    "at": 0,
+    "job_id": 1,
+    "kind": "deduplicated",
+    "note": "Existing job returned",
+    "snapshot": {
+      "attempts": 0,
+      "available": 0,
+      "error": null,
+      "id": 1,
+      "key": "invoice-104",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"document\":\"demo invoice\"}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 6,
+    "at": 0,
+    "job_id": 1,
+    "kind": "claimed",
+    "note": "worker-A acquired attempt 1 for 10s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 0,
+      "error": null,
+      "id": 1,
+      "key": "invoice-104",
+      "kind": "digest",
+      "lease_until": 10,
+      "max_attempts": 3,
+      "owner": "worker-A",
+      "payload": "{\"document\":\"demo invoice\"}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 7,
+    "at": 0,
+    "job_id": 1,
+    "kind": "succeeded",
+    "note": "Result committed",
+    "snapshot": {
+      "attempts": 1,
+      "available": 0,
+      "error": null,
+      "id": 1,
+      "key": "invoice-104",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"document\":\"demo invoice\"}",
+      "result": "{\"sha256\":\"4df99a8edae61e442cb8c9ddfcd0482a858aaf10da47b9b281898c8e7e12965f\"}",
+      "state": "succeeded"
+    }
+  },
+  {
+    "seq": 8,
+    "at": 0,
+    "job_id": 2,
+    "kind": "claimed",
+    "note": "worker-B acquired attempt 1 for 10s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 0,
+      "error": null,
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": 10,
+      "max_attempts": 3,
+      "owner": "worker-B",
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 9,
+    "at": 0,
+    "job_id": 2,
+    "kind": "retry",
+    "note": "Synthetic transient failure; retry in 1s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 1,
+      "error": "Synthetic transient failure",
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 10,
+    "at": 0,
+    "job_id": 3,
+    "kind": "claimed",
+    "note": "worker-A acquired attempt 1 for 10s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 0,
+      "error": null,
+      "id": 3,
+      "key": "report-309",
+      "kind": "reject",
+      "lease_until": 10,
+      "max_attempts": 2,
+      "owner": "worker-A",
+      "payload": "{}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 11,
+    "at": 0,
+    "job_id": 3,
+    "kind": "retry",
+    "note": "Synthetic permanent failure; retry in 1s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 1,
+      "error": "Synthetic permanent failure",
+      "id": 3,
+      "key": "report-309",
+      "kind": "reject",
+      "lease_until": null,
+      "max_attempts": 2,
+      "owner": null,
+      "payload": "{}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 12,
+    "at": 1,
+    "job_id": 2,
+    "kind": "claimed",
+    "note": "worker-B acquired attempt 2 for 10s",
+    "snapshot": {
+      "attempts": 2,
+      "available": 1,
+      "error": "Synthetic transient failure",
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": 11,
+      "max_attempts": 3,
+      "owner": "worker-B",
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 13,
+    "at": 1,
+    "job_id": 2,
+    "kind": "retry",
+    "note": "Synthetic transient failure; retry in 2s",
+    "snapshot": {
+      "attempts": 2,
+      "available": 3,
+      "error": "Synthetic transient failure",
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 14,
+    "at": 1,
+    "job_id": 3,
+    "kind": "claimed",
+    "note": "worker-A acquired attempt 2 for 10s",
+    "snapshot": {
+      "attempts": 2,
+      "available": 1,
+      "error": "Synthetic permanent failure",
+      "id": 3,
+      "key": "report-309",
+      "kind": "reject",
+      "lease_until": 11,
+      "max_attempts": 2,
+      "owner": "worker-A",
+      "payload": "{}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 15,
+    "at": 1,
+    "job_id": 3,
+    "kind": "dead",
+    "note": "Synthetic permanent failure",
+    "snapshot": {
+      "attempts": 2,
+      "available": 1,
+      "error": "Synthetic permanent failure",
+      "id": 3,
+      "key": "report-309",
+      "kind": "reject",
+      "lease_until": null,
+      "max_attempts": 2,
+      "owner": null,
+      "payload": "{}",
+      "result": null,
+      "state": "dead"
+    }
+  },
+  {
+    "seq": 16,
+    "at": 2,
+    "job_id": 4,
+    "kind": "claimed",
+    "note": "worker-C acquired attempt 1 for 3s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 2,
+      "error": null,
+      "id": 4,
+      "key": "thumb-410",
+      "kind": "digest",
+      "lease_until": 5,
+      "max_attempts": 3,
+      "owner": "worker-C",
+      "payload": "{\"image\":\"demo\"}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 17,
+    "at": 3,
+    "job_id": 2,
+    "kind": "claimed",
+    "note": "worker-B acquired attempt 3 for 10s",
+    "snapshot": {
+      "attempts": 3,
+      "available": 3,
+      "error": "Synthetic transient failure",
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": 13,
+      "max_attempts": 3,
+      "owner": "worker-B",
+      "payload": "{\"failures\":2}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 18,
+    "at": 3,
+    "job_id": 2,
+    "kind": "succeeded",
+    "note": "Result committed",
+    "snapshot": {
+      "attempts": 3,
+      "available": 3,
+      "error": null,
+      "id": 2,
+      "key": "mail-208",
+      "kind": "flaky",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"failures\":2}",
+      "result": "{\"sha256\":\"c41c9415dff7e5be8d5df79d357289882932756306ed1fb4dd2856969cf1ee3f\"}",
+      "state": "succeeded"
+    }
+  },
+  {
+    "seq": 19,
+    "at": 5,
+    "job_id": 4,
+    "kind": "lease_expired",
+    "note": "Lease expired; retry in 1s",
+    "snapshot": {
+      "attempts": 1,
+      "available": 6,
+      "error": "Lease expired",
+      "id": 4,
+      "key": "thumb-410",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"image\":\"demo\"}",
+      "result": null,
+      "state": "ready"
+    }
+  },
+  {
+    "seq": 20,
+    "at": 6,
+    "job_id": 4,
+    "kind": "claimed",
+    "note": "worker-A acquired attempt 2 for 10s",
+    "snapshot": {
+      "attempts": 2,
+      "available": 6,
+      "error": "Lease expired",
+      "id": 4,
+      "key": "thumb-410",
+      "kind": "digest",
+      "lease_until": 16,
+      "max_attempts": 3,
+      "owner": "worker-A",
+      "payload": "{\"image\":\"demo\"}",
+      "result": null,
+      "state": "running"
+    }
+  },
+  {
+    "seq": 21,
+    "at": 6,
+    "job_id": 4,
+    "kind": "succeeded",
+    "note": "Result committed",
+    "snapshot": {
+      "attempts": 2,
+      "available": 6,
+      "error": null,
+      "id": 4,
+      "key": "thumb-410",
+      "kind": "digest",
+      "lease_until": null,
+      "max_attempts": 3,
+      "owner": null,
+      "payload": "{\"image\":\"demo\"}",
+      "result": "{\"sha256\":\"bc9cdfe8b1bf025b85c4b257e09bc4cf1706ea8860263d7e66c5970ea3868dc2\"}",
+      "state": "succeeded"
+    }
+  }
+];

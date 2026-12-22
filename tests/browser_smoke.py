@@ -1,0 +1,46 @@
+"""Optional: pip install playwright; playwright install chromium; python tests/browser_smoke.py."""
+import os
+import tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+root=Path(__file__).resolve().parents[1]
+with sync_playwright() as p:
+    options={"headless":True}
+    if os.environ.get("CHROMIUM_PATH"):
+        options["executable_path"]=os.environ["CHROMIUM_PATH"]
+    browser=p.chromium.launch(**options)
+    page=browser.new_page(viewport={"width":1440,"height":1000},accept_downloads=True)
+    errors=[]; external=[]
+    page.on("pageerror",lambda exc: errors.append(str(exc)))
+    page.on("request",lambda req: external.append(req.url) if req.url.startswith(("http:","https:")) else None)
+    page.goto((root/"index.html").as_uri())
+    assert "21/21" in page.locator("#counter").inner_text()
+    assert "Dead letter" in page.locator("#inspector").inner_text()
+    page.screenshot(path=str(root/"assets"/"console.png"),full_page=True)
+    page.get_by_role("button",name="thumb-410").click()
+    assert "Not yet enqueued" not in page.locator("#inspector").inner_text()
+    page.locator("#filter").check()
+    assert all("#4" in text for text in page.locator("#events tr").all_inner_texts())
+    page.locator("#reset").click()
+    assert "0/21" in page.locator("#counter").inner_text()
+    page.locator("#cursor").fill("21")
+    assert "21/21" in page.locator("#counter").inner_text()
+    assert "Succeeded" in page.locator("#inspector").inner_text()
+    assert "lease_expired" in page.locator("#events").inner_text()
+    with page.expect_download() as info:
+        page.locator("#export").click()
+    assert info.value.suggested_filename=="queuelab-audit.json"
+    page.locator("#back").click()
+    assert "20/21" in page.locator("#counter").inner_text()
+    page.locator("#play").click()
+    page.wait_for_function("document.querySelector('#counter').textContent.includes('21/21')")
+    assert page.locator("#play").inner_text()=="▶ Play"
+    page.set_viewport_size({"width":390,"height":844})
+    page.locator("#filter").uncheck()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.screenshot(path=str(root/"assets"/"mobile.png"),full_page=True)
+    assert not errors, errors
+    assert not external, external
+    browser.close()
+print("Browser smoke passed: replay, inspector, filtering, export, mobile overflow; zero external requests.")
