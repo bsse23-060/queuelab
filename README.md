@@ -28,7 +28,7 @@ The [Amazon SQS visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueSe
 
 ## Run the actual queue
 
-Requires Python 3.12 or newer; no package installation. Work within the repository directory. All tasks are local fixed synthetic operations; no external requests, system commands, or arbitrary code.
+Requires Python 3.12 or newer; no package installation. Work within the repository directory. All tasks are local fixed synthetic operations; no external requests, system commands, or arbitrary code. Use a database file, never :memory: (each operation has its own connection). Keys and worker names are bounded UTF-8 text, payloads are capped at 4,096 encoded characters, results at 65,536, and errors at 4,096 characters. Invalid or overflowing scheduling inputs fail with a descriptive error before a queue mutation.
 
 ```bash
 python queue_lab.py --db demo.db enqueue example-1 digest '{"text":"hello"}'
@@ -79,15 +79,15 @@ See [architecture notes](docs/architecture.md) for invariants and tradeoffs.
 
 ## Verified checks
 
-- 15 unittest cases (including rollback on audit-write failure): including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
+- 19 unittest cases (including rollback on audit-write failure and invalid/overflowing API/CLI inputs): including 12 simultaneous claims for one job, 10 competing duplicate enqueues, lease fencing even for identical worker IDs, replay stability and restart persistence.
 - Actual browser smoke passed in Chromium on desktop and mobile: playback, stepping, filtering, inspector, export, mobile width and zero external requests. Screenshots are from the running demo.
 - GitHub Actions runs unittest, verifies the regenerated trace matches the committed source, and runs the browser smoke test.
 
-Optional browser test: install Playwright with `python -m pip install playwright`, install its Chromium via `python -m playwright install chromium`, then `python tests/browser_smoke.py`. Set `CHROMIUM_PATH` for an already installed Chromium.
+Optional browser test: install Playwright with `python -m pip install playwright`, install its Chromium via `python -m playwright install chromium`, then `python tests/browser_smoke.py`. Set `CHROMIUM_PATH` for an already installed Chromium. Screenshots are refreshed only when `CAPTURE=1` is set.
 
 ## Boundaries
 
-This is an engineering learning lab, not a production broker. SQLite allows one writer at a time; use an on-disk local filesystem. The Python API supports explicit heartbeat renewal with queue.renew(claim, lease=30) between long work steps. The built-in CLI worker does not run an automatic heartbeat; quick synthetic tasks avoid this need. Crashed jobs are lazily recovered on the next claim. There is no external-side-effect exactly-once guarantee, authorization layer, distributed clock agreement or audit retention policy. Do not store credentials or confidential payloads: audit snapshots intentionally include job data.
+This is an engineering learning lab, not a production broker. SQLite allows one writer at a time; use an on-disk local filesystem. The Python API supports explicit heartbeat renewal with queue.renew(claim, lease=30) between long work steps. The built-in CLI worker does not run an automatic heartbeat; quick synthetic tasks avoid this need. Crashed jobs are lazily recovered on the next claim. There is no external-side-effect exactly-once guarantee, authorization layer, clock-rollback defense, distributed clock agreement or audit retention policy. Do not store credentials or confidential payloads: audit snapshots intentionally include job data.
 
 ## Provenance
 

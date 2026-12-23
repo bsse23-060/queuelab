@@ -3,7 +3,7 @@ import os
 import json
 import tempfile
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 root=Path(__file__).resolve().parents[1]
 with sync_playwright() as p:
@@ -14,11 +14,12 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={"width":1440,"height":1000},accept_downloads=True)
     errors=[]; external=[]
     page.on("pageerror",lambda exc: errors.append(str(exc)))
+    page.on("console", lambda message: errors.append(message.text) if message.type=="error" else None)
     page.on("request",lambda req: external.append(req.url) if req.url.startswith(("http:","https:")) else None)
     page.goto((root/"index.html").as_uri())
     assert "22/22" in page.locator("#counter").inner_text()
     assert "Dead letter" in page.locator("#inspector").inner_text()
-    page.screenshot(path=str(root/"assets"/"console.png"),full_page=True)
+    if os.environ.get("CAPTURE")=="1": page.screenshot(path=str(root/"assets"/"console.png"),full_page=True)
     page.locator('[data-case="renewed"]').click()
     assert "18/22" in page.locator("#counter").inner_text()
     assert "extended its deadline" in page.locator("#case-note").inner_text()
@@ -51,12 +52,12 @@ with sync_playwright() as p:
     page.locator("#back").click()
     assert "21/22" in page.locator("#counter").inner_text()
     page.locator("#play").click()
-    page.wait_for_function("document.querySelector('#counter').textContent.includes('22/22')")
+    expect(page.locator("#counter")).to_contain_text("22/22")
     assert page.locator("#play").inner_text()=="▶ Play"
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#filter").uncheck()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-    page.screenshot(path=str(root/"assets"/"mobile.png"),full_page=True)
+    if os.environ.get("CAPTURE")=="1": page.screenshot(path=str(root/"assets"/"mobile.png"),full_page=True)
     assert not errors, errors
     assert not external, external
     browser.close()

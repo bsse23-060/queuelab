@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -150,6 +152,50 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.q.events(), earlier_events)
         self.q.finish(claim, result={"ok": True})
         self.assertEqual(self.q.jobs()[0]["state"], "succeeded")
+
+    def test_ephemeral_database_and_overflow_fail_cleanly(self):
+        for path in (":memory:", ""):
+            with self.assertRaisesRegex(ValueError, "persistent"):
+                Queue(path)
+        with self.assertRaisesRegex(ValueError, "SQLite integer range"):
+            self.q.enqueue("oversize", "digest", {}, delay=1 << 63)
+        self.assertEqual(self.q.jobs(), [])
+        self.now = -1
+        with self.assertRaisesRegex(ValueError, "clock"):
+            self.q.enqueue("negative", "digest", {})
+
+    def test_invalid_api_inputs_leave_claim_and_audit_unchanged(self):
+        self.q.enqueue("a", "digest", {})
+        for owner in (" ", "a" * 129, chr(0xD800)):
+            with self.assertRaises(ValueError):
+                self.q.claim(owner)
+        claim = self.q.claim("worker")
+        before = self.q.events()
+        for kwargs in ({"result":"x"*65537},{"result":float("inf")},{"result":object()},
+                       {"error":"x"*4097},{"error":" "},{"error":"bad","result":{}}):
+            with self.assertRaises(ValueError):
+                self.q.finish(claim, **kwargs)
+        self.assertEqual(self.q.events(), before)
+        self.assertEqual(self.q.jobs()[0]["state"], "running")
+        self.q.finish(claim, result={"ok":True})
+
+    def test_cli_reports_invalid_local_database_and_worker(self):
+        command=[sys.executable, str(Path(__file__).resolve().parents[1] / "queue_lab.py")]
+        for arguments,expected in [(["--db",":memory:","jobs"],"persistent"),
+                                   (["--db",str(self.path),"work","--lease","0"],"lease")]:
+            result=subprocess.run(command+arguments,capture_output=True,text=True)
+            self.assertEqual(result.returncode,2)
+            self.assertIn(expected,result.stderr)
+            self.assertNotIn("Traceback",result.stderr)
+
+    def test_cli_valid_end_to_end(self):
+        command=[sys.executable, str(Path(__file__).resolve().parents[1] / "queue_lab.py"),"--db",str(self.path)]
+        def run(*args):
+            return subprocess.run(command+list(args),capture_output=True,text=True,check=True).stdout
+        self.assertEqual(run("enqueue","cli-job","digest",'{"text":"hello"}').strip(),"1")
+        self.assertIn("Processed job 1",run("work","--owner","cli-worker"))
+        self.assertEqual(json.loads(run("jobs"))[0]["state"],"succeeded")
+        self.assertEqual([e["kind"] for e in json.loads(run("events"))],["enqueued","claimed","succeeded"])
 
     def test_deterministic_replay(self):
         a=generate(); b=generate()

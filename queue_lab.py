@@ -21,6 +21,25 @@ CREATE TABLE IF NOT EXISTS events(
 );
 """
 STATES = ("ready", "running", "succeeded", "dead")
+SQLITE_MAX_INTEGER = (1 << 63) - 1
+
+def checked_text(value, name, limit):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"{name} must contain 1-{limit} characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError(f"{name} is not valid UTF-8 text") from exc
+    return value
+
+def checked_json(value, name, limit):
+    try:
+        data = encode(value)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ValueError(f"{name} must be finite JSON-serializable data") from exc
+    if len(data) > limit:
+        raise ValueError(f"{name} exceeds {limit} encoded characters")
+    return data
 
 
 def encode(value):
@@ -33,11 +52,19 @@ class LeaseLost(Exception):
 
 class Queue:
     def __init__(self, path, clock=None):
+        if str(path) in ("", ":memory:"):
+            raise ValueError("Queue requires a persistent local SQLite file, not :memory: or an empty path")
         self.path = path
         self.clock = clock or (lambda: int(time.time()))
         with self.connection() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+
+    def _now(self):
+        now = self.clock()
+        if type(now) is not int or not 0 <= now <= SQLITE_MAX_INTEGER - 3600:
+            raise ValueError("clock must return nonnegative integer seconds within SQLite range")
+        return now
 
     @contextmanager
     def connection(self):
@@ -66,19 +93,18 @@ class Queue:
                    (now, job_id, kind, note, encode(snapshot)))
 
     def enqueue(self, key, kind, payload, max_attempts=3, delay=0):
-        if not isinstance(key, str) or not key or len(key)>128:
-            raise ValueError("key must have 1–128 characters")
+        checked_text(key, "key", 128)
         if kind not in {"digest","flaky","reject"} or not isinstance(payload, dict):
             raise ValueError("supported operations: digest, flaky, reject; payload must be an object")
         if type(max_attempts) is not int or not 1 <= max_attempts <= 10 or type(delay) is not int or delay < 0:
             raise ValueError("max_attempts 1–10; delay nonnegative integer seconds")
-        data = encode(payload)
-        if len(data)>4096:
-            raise ValueError("payload exceeds 4096 encoded characters")
+        data = checked_json(payload, "payload", 4096)
         if kind == "flaky" and (type(payload.get("failures")) is not int or not 0 <= payload["failures"] <= 10):
             raise ValueError("flaky payload requires failures 0–10")
         with self.write() as db:
-            now = self.clock()
+            now = self._now()
+            if delay > SQLITE_MAX_INTEGER - now:
+                raise ValueError('scheduled availability exceeds SQLite integer range')
             existing = db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
             if existing:
                 if (existing["kind"], existing["payload"], existing["max_attempts"]) != (kind, data, max_attempts):
@@ -99,10 +125,11 @@ class Queue:
                     error if dead else f"{error}; retry in {wait}s")
 
     def claim(self, owner, lease=10):
-        if not isinstance(owner,str) or not owner or type(lease) is not int or not 1 <= lease <= 3600:
-            raise ValueError("owner required; lease must be 1–3600s")
+        checked_text(owner, "owner", 128)
+        if type(lease) is not int or not 1 <= lease <= 3600:
+            raise ValueError("lease must be 1-3600s")
         with self.write() as db:
-            now = self.clock()
+            now = self._now()
             for job in db.execute("SELECT * FROM jobs WHERE state='running' AND lease_until<=? ORDER BY id", (now,)).fetchall():
                 self._fail(db,job,now,"Lease expired",expired=True)
             job = db.execute("SELECT * FROM jobs WHERE state='ready' AND available<=? ORDER BY available,id LIMIT 1",(now,)).fetchone()
@@ -124,7 +151,7 @@ class Queue:
         if type(lease) is not int or not 1 <= lease <= 3600:
             raise ValueError("lease must be 1-3600s")
         with self.write() as db:
-            now=self.clock()
+            now=self._now()
             live=self._live_claim(db,job,now)
             until=max(live["lease_until"],now+lease)
             if until>live["lease_until"]:
@@ -133,13 +160,19 @@ class Queue:
             return dict(db.execute("SELECT * FROM jobs WHERE id=?",(job["id"],)).fetchone())
 
     def finish(self, job, result=None, error=None):
+        if error is not None and result is not None:
+            raise ValueError("finish accepts an error or a result, not both")
+        if error is None:
+            encoded_result = checked_json(result, "result", 65536)
+        else:
+            error = checked_text(str(error), "error", 4096)
         with self.write() as db:
-            now=self.clock()
+            now=self._now()
             live=self._live_claim(db,job,now)
             if error is not None:
                 self._fail(db,live,now,str(error))
             else:
-                db.execute("UPDATE jobs SET state='succeeded',result=?,error=NULL,lease_until=NULL,owner=NULL WHERE id=?",(encode(result),job["id"]))
+                db.execute("UPDATE jobs SET state='succeeded',result=?,error=NULL,lease_until=NULL,owner=NULL WHERE id=?",(encoded_result,job["id"]))
                 self._event(db,now,job["id"],"succeeded","Result committed")
 
     def step(self, owner, lease=10):
@@ -192,7 +225,10 @@ def main():
     commands.add_parser("jobs")
     commands.add_parser("events")
     args=parser.parse_args()
-    queue=Queue(args.db)
+    try:
+        queue=Queue(args.db)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.cmd=="enqueue":
         try:
             print(queue.enqueue(args.key,args.kind,args.payload,args.attempts,args.delay))
@@ -211,6 +247,8 @@ def main():
                 if job_id is None: time.sleep(0.25)
         except KeyboardInterrupt:
             return
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
         print(json.dumps(getattr(queue,args.cmd)(),indent=2))
 
