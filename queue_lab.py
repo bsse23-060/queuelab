@@ -33,7 +33,21 @@ def checked_text(value, name, limit):
     return value
 
 def checked_json(value, name, limit):
+    def verify(item, depth=0):
+        if depth > 64:
+            raise ValueError("JSON nesting exceeds 64 levels")
+        if type(item) is dict:
+            if any(type(key) is not str for key in item):
+                raise ValueError("JSON object keys must be strings")
+            for child in item.values():
+                verify(child, depth+1)
+        elif type(item) is list:
+            for child in item:
+                verify(child, depth+1)
+        elif item is not None and type(item) not in (str, bool, int, float):
+            raise ValueError("data must use JSON types")
     try:
+        verify(value)
         data = encode(value)
     except (ValueError, TypeError, RecursionError) as exc:
         raise ValueError(f"{name} must be finite JSON-serializable data") from exc
@@ -94,7 +108,7 @@ class Queue:
 
     def enqueue(self, key, kind, payload, max_attempts=3, delay=0):
         checked_text(key, "key", 128)
-        if kind not in {"digest","flaky","reject"} or not isinstance(payload, dict):
+        if kind not in ("digest","flaky","reject") or type(payload) is not dict:
             raise ValueError("supported operations: digest, flaky, reject; payload must be an object")
         if type(max_attempts) is not int or not 1 <= max_attempts <= 10 or type(delay) is not int or delay < 0:
             raise ValueError("max_attempts 1–10; delay nonnegative integer seconds")
@@ -141,6 +155,11 @@ class Queue:
             return dict(db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone())
 
     def _live_claim(self, db, job, now):
+        if (type(job) is not dict or type(job.get("id")) is not int or job["id"] < 1
+                or job["id"] > SQLITE_MAX_INTEGER or type(job.get("attempts")) is not int
+                or not 1 <= job["attempts"] <= 10 or type(job.get("owner")) is not str
+                or not job["owner"].strip()):
+            raise ValueError("Invalid claim handle")
         live=db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone()
         if not live or live["state"]!="running" or live["owner"]!=job["owner"] or live["attempts"]!=job["attempts"] or live["lease_until"]<=now:
             raise LeaseLost("Claim expired, superseded, or already completed")

@@ -179,6 +179,35 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.q.jobs()[0]["state"], "running")
         self.q.finish(claim, result={"ok":True})
 
+    def test_canonical_json_rejects_non_json_python_values(self):
+        self.q.enqueue("a", "digest", {"1": "value"})
+        baseline = self.q.events()
+        for payload in ({1: "value"}, {"nested": {1: "value"}}, {"tuple": (1, 2)}):
+            with self.assertRaises(ValueError):
+                self.q.enqueue("a", "digest", payload)
+        with self.assertRaises(ValueError):
+            self.q.enqueue("b", [], {})
+        self.assertEqual(self.q.events(), baseline)
+        claim = self.q.claim("worker")
+        for result in ({1: "ambiguous"}, {"tuple": (1, 2)}):
+            with self.assertRaises(ValueError):
+                self.q.finish(claim, result=result)
+        self.q.finish(claim, result={"valid": [1, 2, None]})
+        self.assertEqual(json.loads(self.q.jobs()[0]["result"]), {"valid": [1, 2, None]})
+
+    def test_malformed_claim_handle_never_matches_fence(self):
+        self.q.enqueue("a", "digest", {})
+        claim = self.q.claim("worker")
+        before = self.q.events()
+        for bad in (None, {}, {**claim, "id": True}, {**claim, "attempts": True},
+                    {**claim, "owner": ""}, {**claim, "id": 1 << 63}):
+            with self.assertRaises(ValueError):
+                self.q.finish(bad, result={"incorrect": True})
+            with self.assertRaises(ValueError):
+                self.q.renew(bad)
+        self.assertEqual(self.q.events(), before)
+        self.q.finish(claim, result={"correct": True})
+
     def test_cli_reports_invalid_local_database_and_worker(self):
         command=[sys.executable, str(Path(__file__).resolve().parents[1] / "queue_lab.py")]
         for arguments,expected in [(["--db",":memory:","jobs"],"persistent"),
