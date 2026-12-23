@@ -17,6 +17,8 @@ with sync_playwright() as p:
     page.on("console", lambda message: errors.append(message.text) if message.type=="error" else None)
     page.on("request",lambda req: external.append(req.url) if req.url.startswith(("http:","https:")) else None)
     page.goto((root/"index.html").as_uri())
+    icon=page.locator('link[rel="icon"]').get_attribute("href")
+    assert icon=="./assets/favicon.svg" and (root/icon).is_file()
     assert "22/22" in page.locator("#counter").inner_text()
     assert "Dead letter" in page.locator("#inspector").inner_text()
     if os.environ.get("CAPTURE")=="1": page.screenshot(path=str(root/"assets"/"console.png"),full_page=True)
