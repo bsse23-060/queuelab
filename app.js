@@ -1,9 +1,10 @@
 "use strict";
-const data=window.QUEUE_REPLAY, $=id=>document.getElementById(id);
+const demoData=window.QUEUE_REPLAY, $=id=>document.getElementById(id);
+let data=demoData, origin=0,lastTime=Math.max(1,...data.map(e=>e.at)),totalJobs=[...new Set(data.map(e=>e.job_id))],loadEpoch=0;
 let pos=data.length, selected=3, timer=null;
 const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const stateNames={ready:"Ready",running:"Running",succeeded:"Succeeded",dead:"Dead letter"};
-const lastTime=Math.max(...data.map(e=>e.at));
+const relative=t=>t-origin;
 const explanations={
  enqueued:"A new job enters the ready state. Its scheduled availability may be in the future.",
  deduplicated:"The matching idempotency key returns the existing job instead of creating duplicate work.",
@@ -16,9 +17,43 @@ const explanations={
 };
 function visibleEvents(){return data.slice(0,pos).filter(e=>!$("filter").checked||e.job_id===selected)}
 
-const totalJobs=[...new Set(data.map(e=>e.job_id))];
+function safeReplay(text){
+ if(typeof text!=='string'||text.length>2_000_000)throw Error('Choose a JSON event log up to 2 MB.');
+ let parsed;try{parsed=JSON.parse(text)}catch{throw Error('Invalid JSON event log.')}
+ if(!Array.isArray(parsed)||parsed.length<1||parsed.length>2000)throw Error('Expected 1–2,000 events from the queue events command.');
+ const integer=v=>Number.isSafeInteger(v)&&v>=0;
+ const textField=(v,max)=>typeof v==='string'&&v.length<=max;
+ const optionalText=(v,max)=>v===null||textField(v,max);
+ const seen=new Set();let seq=-1,at=-1;
+ for(const e of parsed){
+  if(!e||!integer(e.seq)||e.seq<=seq||!integer(e.at)||e.at<at||!integer(e.job_id)||e.job_id<1||!Object.hasOwn(explanations,e.kind)||!textField(e.note,8192))throw Error('Invalid or out-of-order audit event.');
+  const j=e.snapshot;
+  if(!j||j.id!==e.job_id||!textField(j.key,128)||!textField(j.kind,32)||!Object.hasOwn(stateNames,j.state)||!integer(j.attempts)||!integer(j.max_attempts)||j.max_attempts<1||j.max_attempts>10||j.attempts>j.max_attempts||!integer(j.available)||!(j.lease_until===null||integer(j.lease_until))||!optionalText(j.owner,128)||!optionalText(j.error,4096)||!textField(j.payload,4096)||!optionalText(j.result,65536))throw Error('Invalid job snapshot.');
+  try{JSON.parse(j.payload);if(j.result!==null)JSON.parse(j.result)}catch{throw Error('Invalid JSON in snapshot payload/result.')}
+  if(!seen.has(e.job_id)&&e.kind!=='enqueued')throw Error('Each job must start with its enqueue event; import the complete audit log.');
+  if(seen.has(e.job_id)&&e.kind==='enqueued')throw Error('Duplicate enqueue snapshot.');
+  seen.add(e.job_id);if(seen.size>100)throw Error('At most 100 jobs supported in the browser.');
+  seq=e.seq;at=e.at;
+ }
+ return parsed;
+}
+function useReplay(next,label){
+ stop();data=next;origin=data[0].at;lastTime=Math.max(1,data.at(-1).at-origin);
+ totalJobs=[...new Set(data.map(e=>e.job_id))];pos=data.length;selected=totalJobs[0];
+ $("cursor").max=data.length;$("trace-source").textContent=label+' / '+data.length+' events';
+ $("trace-description").textContent=label==='SQLite WAL'?'Deterministic synthetic workload':'User-loaded audit log · data stays local';
+ $("filter").checked=false;for(const b of document.querySelectorAll('[data-case]'))b.disabled=!data.some(e=>e.kind===b.dataset.case);
+ render();
+}
+$("load-replay").onchange=async()=>{
+ const file=$("load-replay").files[0];if(!file)return;
+ $("load-replay").value='';const epoch=++loadEpoch;
+ try{if(file.size>2_000_000)throw Error('Choose a JSON event log up to 2 MB.');const next=safeReplay(await file.text());if(epoch!==loadEpoch)return;useReplay(next,'Local audit JSON');$("import-status").textContent='Audit loaded. '+next.length+' events. Export keeps original timestamps.'}
+ catch(e){if(epoch===loadEpoch)$("import-status").textContent='Import rejected: '+e.message+' Previous replay retained.';}
+};
+$("load-demo").onclick=()=>{loadEpoch++;useReplay(demoData,'SQLite WAL');selected=3;render();$("import-status").textContent='Built-in demo restored.'};
 function render(){
- const visible=data.slice(0,pos), current=visible.at(-1), now=current?.at??0, jobs=new Map(visible.map(e=>[e.job_id,e.snapshot]));
+ const visible=data.slice(0,pos), current=visible.at(-1), now=current?relative(current.at):0, jobs=new Map(visible.map(e=>[e.job_id,e.snapshot]));
  $("case-note").textContent=current?'#'+current.seq+' / JOB #'+current.job_id+' / '+current.kind+' - '+(explanations[current.kind]||current.note):'No transactions yet. Move forward to see jobs enter the queue.';
  $("export-scope").textContent=visibleEvents().length+' visible event'+(visibleEvents().length===1?'':'s')+($("filter").checked?' for selected job #'+selected:' across all jobs')+'. Export uses this same filter and frame.';
  $("cursor").value=pos;$("counter").textContent=pos+"/"+data.length+" · t+"+now+"s";
@@ -26,14 +61,14 @@ function render(){
  $("timeline").innerHTML=totalJobs.map(id=>{
   const events=visible.filter(e=>e.job_id===id), first=data.find(e=>e.job_id===id).snapshot;
   const segments=events.map((e,i)=>{
-   const start=e.at/lastTime*100, end=(events[i+1]?.at??now)/lastTime*100, width=Math.max(0,end-start);
-   return '<span class="segment '+e.snapshot.state+'" title="'+esc(e.kind+" at "+e.at+"s")+'" style="left:'+Math.min(start,99.4)+'%;width:'+Math.min(width,100-start)+'%"></span>';
+   const start=relative(e.at)/lastTime*100, end=(events[i+1]?relative(events[i+1].at):now)/lastTime*100, width=Math.max(0,end-start);
+   return '<span class="segment '+e.snapshot.state+'" title="'+esc(e.kind+" at "+relative(e.at)+"s")+'" style="left:'+Math.min(start,99.4)+'%;width:'+Math.min(width,100-start)+'%"></span>';
   }).join("");
   return '<div class="lane"><button data-select="'+id+'" aria-pressed="'+(id===selected)+'" class="'+(id===selected?"selected":"")+'">'+esc(first.key)+'</button><div class="track">'+segments+'<span class="pin" style="left:'+Math.min(now/lastTime*100,99.7)+'%"></span></div></div>';
- }).join("")+'<div class="ticks">'+Array.from({length:lastTime+1},(_,i)=>'<span>'+i+'s</span>').join("")+'</div>';
+ }).join("")+'<div class="ticks">'+Array.from({length:Math.min(7,lastTime+1)},(_,i)=>Math.round(i*lastTime/(Math.min(7,lastTime+1)-1))).map(t=>'<span>'+t+'s</span>').join("")+'</div>';
  const j=jobs.get(selected);$("job-id").textContent="JOB #"+selected;
- $("inspector").innerHTML=j?'<dl>'+[["Key",j.key],["State",stateNames[j.state]],["Operation",j.kind],["Attempt",j.attempts+" / "+j.max_attempts],["Owner",j.owner],["Lease until",j.lease_until],["Available at",j.available+"s"],["Last error",j.error]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><pre>'+esc(JSON.stringify({payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null},null,2))+'</pre>':'<p>Not yet enqueued at this frame.</p>';
- $("events").innerHTML=visibleEvents().reverse().map(e=>'<tr data-job="'+e.job_id+'" class="'+(e.seq===pos?"current":"")+'"><td><button class="event-jump" data-seq="'+e.seq+'" aria-label="Jump to event '+e.seq+'">'+e.seq+'</button></td><td>+'+e.at+'s</td><td>#'+e.job_id+'</td><td class="'+e.snapshot.state+'">'+esc(e.kind)+'</td><td>'+esc(e.note)+'</td></tr>').join("")||'<tr><td colspan="5">No events in this view.</td></tr>';
+ $("inspector").innerHTML=j?'<dl>'+[["Key",j.key],["State",stateNames[j.state]],["Operation",j.kind],["Attempt",j.attempts+" / "+j.max_attempts],["Owner",j.owner],["Lease until",j.lease_until===null?null:"t+"+relative(j.lease_until)+"s"],["Available at","t+"+relative(j.available)+"s"],["Last error",j.error]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><pre>'+esc(JSON.stringify({payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null},null,2))+'</pre>':'<p>Not yet enqueued at this frame.</p>';
+ $("events").innerHTML=visibleEvents().reverse().map(e=>'<tr data-job="'+e.job_id+'" class="'+(e.seq===current?.seq?"current":"")+'"><td><button class="event-jump" data-seq="'+e.seq+'" aria-label="Jump to event '+e.seq+'">'+e.seq+'</button></td><td>+'+relative(e.at)+'s</td><td>#'+e.job_id+'</td><td class="'+e.snapshot.state+'">'+esc(e.kind)+'</td><td>'+esc(e.note)+'</td></tr>').join("")||'<tr><td colspan="5">No events in this view.</td></tr>';
 }
 function stop(){clearInterval(timer);timer=null;$("play").textContent="▶ Play"}
 function move(n){pos=Math.max(0,Math.min(data.length,n));render();if(pos===data.length)stop()}
