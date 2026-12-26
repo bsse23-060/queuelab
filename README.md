@@ -92,3 +92,7 @@ This is an engineering learning lab, not a production broker. SQLite allows one 
 ## Provenance
 
 AI-assisted original portfolio prototype. Synthetic workload and audit records were created for this project, with no private data or third-party design assets. The original UI takes broad inspiration from transaction log and queue observability consoles, not their branded visuals. Read and modify the implementation yourself before describing individual contributions in a CV or interview. Technical references: [SQLite transaction semantics](https://sqlite.org/lang_transaction.html), [SQLite WAL](https://sqlite.org/wal.html), [Python sqlite3](https://docs.python.org/3/library/sqlite3.html).
+
+### Replay your own local queue
+
+Run `python queue_lab.py --db queue.db events > audit.json` once your local jobs have run. In the browser choose **Load local queue events JSON** to replay that actual local database log. No backend or external upload is required. Full snapshots are validated before the current replay is replaced; malformed, out-of-order and incomplete traces are rejected. The browser supports up to 2 MB, 2,000 events and 100 jobs, and renders elapsed time relative to the first event (exports retain original timestamps). Use synthetic/authorized data, because queue payloads and results are included in the local file.

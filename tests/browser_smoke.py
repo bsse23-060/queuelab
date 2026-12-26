@@ -2,10 +2,13 @@
 import os
 import json
 import tempfile
+import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root))
+from queue_lab import Queue
 with sync_playwright() as p:
     options={"headless":True}
     if os.environ.get("CHROMIUM_PATH"):
@@ -56,6 +59,27 @@ with sync_playwright() as p:
     page.locator("#play").click()
     expect(page.locator("#counter")).to_contain_text("22/22")
     assert page.locator("#play").inner_text()=="▶ Play"
+    # Exercise the real persisted SQLite API with absolute epoch timestamps.
+    with tempfile.TemporaryDirectory() as tmp:
+        ticks=[1700000000]
+        q=Queue(Path(tmp)/'test.db',lambda:ticks[0])
+        q.enqueue('test-<img>','digest',{'document':'boundary audit'})
+        ticks[0]+=2
+        q.step('worker-A')
+        records=q.events()
+    page.locator('#load-replay').set_input_files({'name':'audit.json','mimeType':'application/json','buffer':json.dumps(records).encode()})
+    expect(page.locator('#import-status')).to_contain_text('Audit loaded')
+    expect(page.locator('#counter')).to_contain_text('3/3 · t+2s')
+    assert 'test-<img>' in page.locator('#timeline').inner_text()
+    assert page.locator('#timeline img').count()==0
+    with page.expect_download() as actual:
+        page.locator('#export').click()
+    assert json.loads(actual.value.path().read_text())==records
+    page.locator('#load-replay').set_input_files({'name':'broken.json','mimeType':'application/json','buffer':b'[{}]'})
+    expect(page.locator('#import-status')).to_contain_text('Import rejected')
+    expect(page.locator('#counter')).to_contain_text('3/3')
+    page.locator('#load-demo').click()
+    expect(page.locator('#counter')).to_contain_text('22/22')
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#filter").uncheck()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
