@@ -78,6 +78,17 @@ with sync_playwright() as p:
     page.locator('#load-replay').set_input_files({'name':'broken.json','mimeType':'application/json','buffer':b'[{}]'})
     expect(page.locator('#import-status')).to_contain_text('Import rejected')
     expect(page.locator('#counter')).to_contain_text('3/3')
+    # Well-shaped but impossible histories must not replace the current replay.
+    forged=json.loads(json.dumps(records))
+    forged[0]['snapshot'].update(state='succeeded', result='{}')
+    page.locator('#load-replay').set_input_files({'name':'forged.json','mimeType':'application/json','buffer':json.dumps(forged).encode()})
+    expect(page.locator('#import-status')).to_contain_text('Invalid queue state transition at event 1')
+    expect(page.locator('#counter')).to_contain_text('3/3')
+    forged=json.loads(json.dumps(records))
+    forged[2]['snapshot']['payload']='{"document":"changed"}'
+    page.locator('#load-replay').set_input_files({'name':'changed.json','mimeType':'application/json','buffer':json.dumps(forged).encode()})
+    expect(page.locator('#import-status')).to_contain_text('Invalid queue state transition at event 3')
+    expect(page.locator('#counter')).to_contain_text('3/3')
     page.locator('#load-demo').click()
     expect(page.locator('#counter')).to_contain_text('22/22')
     page.set_viewport_size({"width":390,"height":844})

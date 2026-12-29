@@ -24,15 +24,40 @@ function safeReplay(text){
  const integer=v=>Number.isSafeInteger(v)&&v>=0;
  const textField=(v,max)=>typeof v==='string'&&v.length<=max;
  const optionalText=(v,max)=>v===null||textField(v,max);
- const seen=new Set();let seq=-1,at=-1;
+ const seen=new Map();let seq=-1,at=-1;
  for(const e of parsed){
   if(!e||!integer(e.seq)||e.seq<=seq||!integer(e.at)||e.at<at||!integer(e.job_id)||e.job_id<1||!Object.hasOwn(explanations,e.kind)||!textField(e.note,8192))throw Error('Invalid or out-of-order audit event.');
   const j=e.snapshot;
   if(!j||j.id!==e.job_id||!textField(j.key,128)||!textField(j.kind,32)||!Object.hasOwn(stateNames,j.state)||!integer(j.attempts)||!integer(j.max_attempts)||j.max_attempts<1||j.max_attempts>10||j.attempts>j.max_attempts||!integer(j.available)||!(j.lease_until===null||integer(j.lease_until))||!optionalText(j.owner,128)||!optionalText(j.error,4096)||!textField(j.payload,4096)||!optionalText(j.result,65536))throw Error('Invalid job snapshot.');
   try{JSON.parse(j.payload);if(j.result!==null)JSON.parse(j.result)}catch{throw Error('Invalid JSON in snapshot payload/result.')}
-  if(!seen.has(e.job_id)&&e.kind!=='enqueued')throw Error('Each job must start with its enqueue event; import the complete audit log.');
-  if(seen.has(e.job_id)&&e.kind==='enqueued')throw Error('Duplicate enqueue snapshot.');
-  seen.add(e.job_id);if(seen.size>100)throw Error('At most 100 jobs supported in the browser.');
+  const prior=seen.get(e.job_id);
+  if(!prior&&e.kind!=='enqueued')throw Error('Each job must start with its enqueue event; import the complete audit log.');
+  if(prior&&e.kind==='enqueued')throw Error('Duplicate enqueue snapshot.');
+  const matches=changes=>Object.keys(prior).every(key=>Object.hasOwn(j,key)&&j[key]===(Object.hasOwn(changes,key)?changes[key]:prior[key]));
+  const active=prior?.state==='running', live=active&&prior.lease_until>e.at;
+  const validOwner=typeof j.owner==='string'&&!!j.owner.trim();
+  const withinLease=integer(j.lease_until)&&j.lease_until>e.at&&j.lease_until-e.at<=3600;
+  const backoff=prior?Math.min(60,2**(prior.attempts-1)):0;
+  const failure=typeof j.error==='string'&&!!j.error.trim();
+  let valid=false;
+  switch(e.kind){
+   case 'enqueued':
+    valid=j.key.trim()!==''&&['digest','flaky','reject'].includes(j.kind)&&j.state==='ready'&&j.attempts===0&&j.available>=e.at&&j.owner===null&&j.lease_until===null&&j.result===null&&j.error===null;break;
+   case 'deduplicated': valid=matches({});break;
+   case 'claimed':
+    valid=prior.state==='ready'&&prior.available<=e.at&&prior.attempts<prior.max_attempts&&validOwner&&withinLease&&matches({state:'running',attempts:prior.attempts+1,owner:j.owner,lease_until:j.lease_until});break;
+   case 'renewed':
+    valid=live&&withinLease&&j.lease_until>prior.lease_until&&matches({lease_until:j.lease_until});break;
+   case 'succeeded':
+    valid=live&&j.result!==null&&matches({state:'succeeded',result:j.result,error:null,owner:null,lease_until:null});break;
+   case 'retry':
+   case 'lease_expired':
+    valid=(e.kind==='retry'?live:active&&prior.lease_until<=e.at&&j.error==='Lease expired')&&prior.attempts<prior.max_attempts&&failure&&matches({state:'ready',available:e.at+backoff,error:j.error,owner:null,lease_until:null});break;
+   case 'dead':
+    valid=active&&prior.attempts===prior.max_attempts&&failure&&matches({state:'dead',available:e.at,error:j.error,owner:null,lease_until:null});break;
+  }
+  if(!valid)throw Error('Invalid queue state transition at event '+e.seq+'.');
+  seen.set(e.job_id,j);if(seen.size>100)throw Error('At most 100 jobs supported in the browser.');
   seq=e.seq;at=e.at;
  }
  return parsed;
