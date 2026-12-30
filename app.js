@@ -92,7 +92,13 @@ function render(){
   return '<div class="lane"><button data-select="'+id+'" aria-pressed="'+(id===selected)+'" class="'+(id===selected?"selected":"")+'">'+esc(first.key)+'</button><div class="track">'+segments+'<span class="pin" style="left:'+Math.min(now/lastTime*100,99.7)+'%"></span></div></div>';
  }).join("")+'<div class="ticks">'+Array.from({length:Math.min(7,lastTime+1)},(_,i)=>Math.round(i*lastTime/(Math.min(7,lastTime+1)-1))).map(t=>'<span>'+t+'s</span>').join("")+'</div>';
  const j=jobs.get(selected);$("job-id").textContent="JOB #"+selected;
- $("inspector").innerHTML=j?'<dl>'+[["Key",j.key],["State",stateNames[j.state]],["Operation",j.kind],["Attempt",j.attempts+" / "+j.max_attempts],["Owner",j.owner],["Lease until",j.lease_until===null?null:"t+"+relative(j.lease_until)+"s"],["Available at","t+"+relative(j.available)+"s"],["Last error",j.error]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><pre>'+esc(JSON.stringify({payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null},null,2))+'</pre>':'<p>Not yet enqueued at this frame.</p>';
+ $("inspector").innerHTML=j?'<dl>'+[["Key",j.key],["State",stateNames[j.state]],["Operation",j.kind],["Attempt",j.attempts+" / "+j.max_attempts],["Owner",j.owner],["Lease until",j.lease_until===null?null:"t+"+relative(j.lease_until)+"s"],["Available at","t+"+relative(j.available)+"s"],["Last error",j.error]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><section class="evidence" aria-label="Stored audit evidence"><h3>Payload · stored JSON</h3><pre id="payload-json"></pre><h3>Result · stored JSON</h3><pre id="result-json"></pre></section>':'<p>Not yet enqueued at this frame.</p>';
+ // The SQLite snapshot already contains serialized JSON. Parsing and stringifying
+ // it again would silently round integer IDs or turn very large numbers into null.
+ if(j){
+  $("payload-json").textContent=j.payload;
+  $("result-json").textContent=j.result===null?"No result committed.":j.result;
+ }
  $("events").innerHTML=visibleEvents().reverse().map(e=>'<tr data-job="'+e.job_id+'" class="'+(e.seq===current?.seq?"current":"")+'"><td><button class="event-jump" data-seq="'+e.seq+'" aria-label="Jump to event '+e.seq+'">'+e.seq+'</button></td><td>+'+relative(e.at)+'s</td><td>#'+e.job_id+'</td><td class="'+e.snapshot.state+'">'+esc(e.kind)+'</td><td>'+esc(e.note)+'</td></tr>').join("")||'<tr><td colspan="5">No events in this view.</td></tr>';
 }
 function stop(){clearInterval(timer);timer=null;$("play").textContent="▶ Play"}
