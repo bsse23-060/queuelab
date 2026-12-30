@@ -2,6 +2,7 @@
 import os
 import json
 import tempfile
+import subprocess
 import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -89,7 +90,42 @@ with sync_playwright() as p:
     page.locator('#load-replay').set_input_files({'name':'changed.json','mimeType':'application/json','buffer':json.dumps(forged).encode()})
     expect(page.locator('#import-status')).to_contain_text('Invalid queue state transition at event 3')
     expect(page.locator('#counter')).to_contain_text('3/3')
+    # End-to-end evidence fidelity: queue API -> SQLite -> actual CLI export ->
+    # file picker -> job selector / cursor / export. JS Number cannot represent
+    # either ID exactly, and a 321-digit integer would stringify as null.
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/'evidence.db'
+        q=Queue(path,lambda:1700000000)
+        q.enqueue('exact-identifiers','digest',{'shipment_id':9007199254740993,
+                  'huge':10**320,'label':'<b>literal</b> & braces { }'})
+        q.finish(q.claim('worker-A'),result={'receipt_id':9007199254740995})
+        q.enqueue('committed-null','digest',{})
+        q.finish(q.claim('worker-B'),result=None)
+        audit_bytes=subprocess.check_output([sys.executable,str(root/'queue_lab.py'),
+                                             '--db',str(path),'events'])
+    exact=json.loads(audit_bytes)
+    page.locator('#load-replay').set_input_files({'name':'evidence.json','mimeType':'application/json','buffer':audit_bytes})
+    expect(page.locator('#counter')).to_contain_text('6/6')
+    payload=page.locator('#payload-json')
+    result=page.locator('#result-json')
+    assert payload.text_content()==exact[2]['snapshot']['payload']
+    assert result.text_content()==exact[2]['snapshot']['result']
+    assert payload.locator('b').count()==0
+    page.get_by_role('button',name='committed-null',exact=True).click()
+    assert result.text_content()=='null'  # successful JSON null
+    page.locator('#cursor').fill('5')
+    assert result.text_content()=='No result committed.'  # SQL NULL
+    page.locator('#cursor').fill('6')
+    page.get_by_role('button',name='exact-identifiers',exact=True).click()
+    page.locator('#filter').check()
+    with page.expect_download() as exported:
+        page.locator('#export').click()
+    assert json.loads(exported.value.path().read_bytes())==exact[:3]
+    assert payload.text_content()==exact[2]['snapshot']['payload']
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     page.locator('#load-demo').click()
+    assert 'shipment_id' not in page.locator('#payload-json').text_content()
     expect(page.locator('#counter')).to_contain_text('22/22')
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#filter").uncheck()

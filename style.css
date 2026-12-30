@@ -3,3 +3,5 @@
 .casebook{padding:14px 16px;background:#17211f;border:1px solid var(--line);border-left:3px solid var(--green);margin-bottom:14px;display:grid;gap:9px}.casebook strong{font:700 12px ui-monospace,monospace;color:var(--green);letter-spacing:.06em}.casebook p{margin:4px 0;color:var(--muted);line-height:1.5}.casebuttons{display:flex;flex-wrap:wrap;gap:7px}.casebuttons button{font:12px ui-monospace,monospace}.event-jump{font:inherit;padding:3px 7px;color:var(--green)}.notes .export-scope{margin:0 0 8px}
 
 .import-panel{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:6px}.import-panel label{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.import-panel input{max-width:100%}.import-panel p{flex-basis:100%;margin:0;color:var(--muted)}.ticks{justify-content:space-between}
+
+.evidence h3{margin:12px 0 4px;color:var(--muted);font:12px ui-monospace,monospace}.evidence pre{margin:0}
